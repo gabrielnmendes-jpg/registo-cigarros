@@ -11,8 +11,9 @@
       --surface-alt: #ebe3d3;
       --ink: #0f2c59;
       --muted: #435775;
-      --accent: #184992;
-      --accent-dark: #0d2e61;
+      --accent: #b91c1c;
+      --accent-dark: #8f1313;
+      --danger-soft: #fee2e2;
       --border: #cfc3ad;
     }
     * { box-sizing: border-box; }
@@ -68,16 +69,17 @@
       border-radius: 12px;
       padding: 11px 14px;
       cursor: pointer;
-      border: 1.5px solid var(--accent);
+      border: 1.5px solid var(--ink);
       background: var(--surface);
-      color: var(--accent);
+      color: var(--ink);
     }
     button.primary {
       background: var(--accent);
+      border-color: var(--accent);
       color: #fff;
       font-size: 1.05rem;
     }
-    button.primary:hover { background: var(--accent-dark); }
+    button.primary:hover { background: var(--accent-dark); border-color: var(--accent-dark); }
     button:hover { background: var(--surface-alt); }
     input[type="text"], input[type="date"] {
       font-family: inherit;
@@ -101,7 +103,15 @@
       font-size: 0.92rem;
     }
     .item:last-child { border-bottom: none; }
-    .del-btn { padding: 4px 9px; font-size: 0.8rem; border-radius: 8px; }
+    .del-btn {
+      padding: 4px 10px;
+      font-size: 0.85rem;
+      border-radius: 8px;
+      border-color: var(--accent);
+      color: var(--accent);
+      background: var(--surface);
+    }
+    .del-btn:hover { background: var(--danger-soft); }
     .hidden { display: none; }
     .toast {
       position: fixed;
@@ -159,4 +169,156 @@
 
     <div class="card">
       <strong>Registos do dia selecionado</strong>
-      <div class="list" id="dayList
+      <div class="list" id="dayList"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const STORAGE_KEY = "registo_cigarros_v1_2026";
+
+    function todayStr() {
+      return new Date().toISOString().slice(0, 10);
+    }
+
+    function nowTimeStr() {
+      return new Date().toTimeString().slice(0, 5);
+    }
+
+    function loadLogs() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    let logs = loadLogs();
+
+    function saveLogs() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(logs));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      setTimeout(() => el.classList.remove("show"), 1500);
+    }
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (m) => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[m]));
+    }
+
+    function render() {
+      const selectedDay = document.getElementById("dayInput").value || todayStr();
+      const dayLogs = logs.filter((x) => x.date === selectedDay);
+
+      document.getElementById("countDay").textContent = String(dayLogs.length);
+
+      const cutoff = new Date();
+      cutoff.setDate(cutoff.getDate() - 6);
+      const cutoffStr = cutoff.toISOString().slice(0, 10);
+      const count7d = logs.filter((x) => x.date >= cutoffStr).length;
+      document.getElementById("count7d").textContent = String(count7d);
+
+      document.getElementById("lastTime").textContent = logs.length ? logs[0].time : "—";
+
+      const listEl = document.getElementById("dayList");
+      if (!dayLogs.length) {
+        listEl.innerHTML = `<div class="item">Sem registos neste dia.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = dayLogs
+        .map(
+          (item) => `
+          <div class="item">
+            <div><strong>${esc(item.time)}</strong>${item.note ? " — " + esc(item.note) : ""}</div>
+            <button type="button" class="del-btn" data-id="${esc(item.id)}" aria-label="Apagar registo">✕</button>
+          </div>`
+        )
+        .join("");
+
+      listEl.querySelectorAll(".del-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          logs = logs.filter((x) => x.id !== btn.dataset.id);
+          saveLogs();
+          render();
+          showToast("Apagado");
+        });
+      });
+    }
+
+    document.getElementById("addBtn").addEventListener("click", () => {
+      const dayInput = document.getElementById("dayInput");
+      const date = dayInput.value || todayStr();
+      const note = document.getElementById("noteInput").value.trim();
+
+      logs.unshift({
+        id: String(Date.now()) + "-" + Math.random().toString(36).slice(2, 6),
+        date,
+        time: nowTimeStr(),
+        note
+      });
+      document.getElementById("noteInput").value = "";
+      saveLogs();
+      render();
+      showToast("+1 registado");
+    });
+
+    document.getElementById("undoBtn").addEventListener("click", () => {
+      if (!logs.length) return;
+      logs.shift();
+      saveLogs();
+      render();
+      showToast("Último removido");
+    });
+
+    document.getElementById("dayInput").addEventListener("change", render);
+
+    document.getElementById("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(logs, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "registo-cigarros-" + todayStr() + ".json";
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast("JSON exportado");
+    });
+
+    document.getElementById("importBtn").addEventListener("click", () => {
+      document.getElementById("importFile").click();
+    });
+
+    document.getElementById("importFile").addEventListener("change", (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const data = JSON.parse(String(reader.result));
+          if (Array.isArray(data)) {
+            logs = data;
+            saveLogs();
+            render();
+            showToast("JSON importado");
+          }
+        } catch {
+          showToast("JSON inválido");
+        }
+      };
+      reader.readAsText(file);
+    });
+
+    document.getElementById("dayInput").value = todayStr();
+    render();
+  </script>
+</body>
+</html>
